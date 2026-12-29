@@ -43,7 +43,8 @@
     position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%);
     font-size: 38px; font-weight: bold; color: #e65100;
     text-shadow: 3px 3px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff;
-    opacity: 0; transition: opacity .25s; z-index: 6; pointer-events: none; white-space: nowrap;
+    opacity: 0; transition: opacity .25s; z-index: 6; pointer-events: none;
+    white-space: pre-line; text-align: center; line-height: 1.35;
   }
   /* バーチャルスティック */
   #stick {
@@ -73,6 +74,70 @@
     touch-action: none; -webkit-tap-highlight-color: transparent;
   }
   #btnJ:active { background: #ffe082; }
+  #btnA {
+    position: fixed; right: calc(112px + env(safe-area-inset-right));
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    width: 66px; height: 66px; border-radius: 50%; border: none; z-index: 5;
+    background: rgba(255,224,178,.94); color: #6b4423;
+    font-size: 27px; font-weight: bold; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(90,50,0,.25);
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  #btnA:active { background: #ffcc80; }
+  #btnHelp {
+    position: fixed; top: calc(10px + env(safe-area-inset-top));
+    right: calc(14px + env(safe-area-inset-right));
+    width: 42px; height: 42px; border-radius: 50%; border: none; z-index: 6;
+    background: rgba(255,251,240,.9); color: #6b4423;
+    font-size: 20px; font-weight: bold; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(90,50,0,.2);
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  /* 太陽（影）操作ボタン */
+  #sunPad {
+    position: fixed; top: calc(62px + env(safe-area-inset-top));
+    right: calc(14px + env(safe-area-inset-right));
+    z-index: 5; display: grid; gap: 8px;
+    grid-template-columns: 52px 52px;
+    text-align: center;
+  }
+  #sunPad .sunLabel {
+    grid-column: 1 / 3; font-size: 12px; font-weight: bold; color: #6b4423;
+    background: rgba(255,251,240,.85); border-radius: 999px; padding: 3px 0;
+  }
+  #sunPad button {
+    width: 52px; height: 52px; border-radius: 16px; border: none;
+    background: rgba(255,251,240,.9); color: #6b4423;
+    font-size: 22px; font-weight: bold; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(90,50,0,.22);
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  #sunPad button:active { background: #ffe082; }
+
+  /* 操作説明オーバーレイ */
+  #start {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(60,38,18,.72); padding: 16px;
+  }
+  #startCard {
+    background: #fff8e6; color: #6b4423; border-radius: 24px;
+    max-width: 520px; width: 100%; max-height: 92vh; overflow-y: auto;
+    padding: 26px 28px 22px; text-align: center;
+    box-shadow: 0 16px 44px rgba(0,0,0,.4);
+  }
+  #startCard h2 { font-size: 30px; margin-bottom: 4px; }
+  #startCard .lead { font-size: 15px; font-weight: bold; opacity: .85; margin-bottom: 16px; }
+  #startCard ul { text-align: left; font-size: 15.5px; line-height: 1.5; margin: 0 4px 18px 20px; }
+  #startCard li { margin-bottom: 9px; }
+  #startCard b { color: #e65100; }
+  #startBtn {
+    font-family: inherit; font-size: 20px; font-weight: bold;
+    background: #ff8f00; color: #fff; border: none; border-radius: 999px;
+    padding: 14px 44px; cursor: pointer; box-shadow: 0 5px 0 #c66900;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  #startBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #c66900; }
   #msg {
     position: fixed; inset: 0; display: none; z-index: 10;
     flex-direction: column; align-items: center; justify-content: center;
@@ -108,13 +173,43 @@
 <body>
 <div id="game"></div>
 <div id="hud">
-  <span>ステージ: <span id="stage">1</span>/5</span>
+  <span>ステージ: <span id="stage">1</span>/<span id="stageTotal">10</span></span>
+  <span id="hp">❤️❤️❤️</span>
   <span>⭐ <span id="stars">0</span></span>
+  <span>👾 <span id="kills">0</span></span>
+  <span>⏱ <span id="time">0:00</span></span>
+  <span>🏆 <span id="score">0</span></span>
   <span class="sun-tip">☀️ ドラッグで太陽を回そう（Q/E・ホイールも可）</span>
+</div>
+<button id="btnHelp" aria-label="操作説明">?</button>
+<div id="sunPad">
+  <div class="sunLabel">☀️ 影の操作</div>
+  <button id="sunL" aria-label="影を左へ回す">↺</button>
+  <button id="sunR" aria-label="影を右へ回す">↻</button>
+  <button id="sunUp" aria-label="影を短く">▲</button>
+  <button id="sunDown" aria-label="影を長く">▼</button>
+</div>
+<div id="start">
+  <div id="startCard">
+    <h2>🌗 影の建築家 🌗</h2>
+    <p class="lead">影の上だけ歩ける世界で、むぎをゴールの旗まで導こう</p>
+    <ul>
+      <li>🚶 <b>移動</b>：WASD / 矢印キー / 左下スティック</li>
+      <li>⤒ <b>ジャンプ</b>：スペースキー / 右下ボタン</li>
+      <li>☀️ <b>太陽を回す</b>：画面をドラッグ（横＝影の向き、縦＝影の長さ）。右上の<b>影の操作ボタン</b>（↺↻で向き、▲▼で長さ）やQ/Eキー・ホイールでもOK</li>
+      <li>🌑 むぎは<b>影の上だけ</b>歩けます。影に乗ったまま太陽を回すと、影と一緒に運ばれるよ</li>
+      <li>⭐ <b>攻撃</b>：Fキー / ⚔ボタンで星を投げる。影の魔物👾を倒そう（2回当てると倒せる）</li>
+      <li>👾 魔物に触れるとハートが減る。0になると<b>ステージ最初から</b>。影を動かして<b>魔物を落とす</b>のもアリ！</li>
+      <li>🏁 ゴールの旗に着けばステージクリア。全10ステージ</li>
+      <li>🏆 <b>スコア</b>：クリア1000点＋倒した魔物×300点＋残りハート×200点＋速さボーナス（90秒より速い分×10点）</li>
+    </ul>
+    <button id="startBtn">▶ ゲームスタート</button>
+  </div>
 </div>
 <div id="title">🌗 影の建築家 🌗</div>
 <div id="floater"></div>
 <div id="stick"><div id="stickKnob">🐾</div></div>
+<button id="btnA" aria-label="攻撃">⚔️</button>
 <button id="btnJ" aria-label="ジャンプ">⤒</button>
 <div id="hint">影の上だけ歩けるよ</div>
 <div id="msg">
@@ -137,22 +232,26 @@ const STAGES = [
   { platforms: [[-4, 12], [24, 12]], goalX: 26,
     blocks: [{ x: 10, z: 0, y: 5.5, w: 6.5, d: 6, h: 1.2 }],
     stars: [[10, 0]],
+    enemies: [[22, 2]],
     hint: 'WASD/スティックで前後左右に動けるよ。ドラッグで太陽を回して影の橋を作ろう' },
   { platforms: [[-4, 12], [32, 12]], goalX: 34,
     blocks: [{ x: 9, z: -2.5, y: 6.5, w: 5.5, d: 5.5, h: 1.2 },
              { x: 20, z: 2.5, y: 5, w: 5.5, d: 5.5, h: 1.2 }],
     stars: [[9, -2.5], [20, 2.5]],
+    enemies: [[20, 2.5], [30, -2]],
     hint: '影は奥や手前にも動くよ。影に乗ったまま太陽を回すと運ばれるよ' },
   { platforms: [[-4, 12], [17, 8], [40, 12]], goalX: 42,
     blocks: [{ x: 7.5, z: 2.5, y: 7.5, w: 5, d: 5, h: 1.2 },
              { x: 28, z: -2.5, y: 5.5, w: 6, d: 5.5, h: 1.2 }],
     stars: [[7.5, 2.5], [28, -2.5]],
+    enemies: [[17, 0], [28, -2.5], [38, 2]],
     hint: '縦ドラッグで影の長さ、横ドラッグで影の向きが変わるよ' },
   { platforms: [[-4, 12], [44, 12]], goalX: 46,
     blocks: [{ x: 8.5, z: -3, y: 5, w: 5, d: 5, h: 1.2 },
              { x: 18, z: 3, y: 8.5, w: 5, d: 5, h: 1.2 },
              { x: 29, z: -3, y: 5, w: 5, d: 5, h: 1.2 }],
     stars: [[18, 3], [29, -3]],
+    enemies: [[18, 3], [29, -3], [42, 0]],
     hint: '影から影へ、奥と手前を行き来しながら乗り継ごう' },
   { platforms: [[-4, 12], [23, 7], [52, 12]], goalX: 54,
     blocks: [{ x: 8.5, z: 3, y: 6.5, w: 5, d: 5, h: 1.2 },
@@ -160,7 +259,47 @@ const STAGES = [
              { x: 34, z: 3, y: 5.5, w: 5.5, d: 5.5, h: 1.2 },
              { x: 44, z: -3, y: 8.5, w: 4.5, d: 4.5, h: 1.2 }],
     stars: [[15.5, -3], [34, 3], [44, -3]],
-    hint: '最後のステージ。影を乗り継いでゴールの旗へ！' },
+    enemies: [[15.5, -3], [23, 2], [34, 3], [44, -3], [50, 0]],
+    hint: '影を乗り継いでゴールの旗へ！' },
+  { platforms: [[-4, 12], [20, 7], [44, 12]], goalX: 46,
+    blocks: [{ x: 8, z: -3, y: 6, w: 5, d: 5, h: 1.2 },
+             { x: 14.5, z: 3, y: 9, w: 4.5, d: 4.5, h: 1.2 },
+             { x: 32, z: 0, y: 6, w: 6, d: 5.5, h: 1.2 }],
+    stars: [[14.5, 3], [32, 0]],
+    enemies: [[8, -3], [20, 2], [32, 0], [42, -2]],
+    hint: 'ステージ6。魔物が増えてきたよ。星投げで応戦しよう' },
+  { platforms: [[-4, 12], [48, 12]], goalX: 50,
+    blocks: [{ x: 9, z: -3, y: 5, w: 5, d: 5, h: 1.2 },
+             { x: 18, z: 3, y: 8.5, w: 5, d: 5, h: 1.2 },
+             { x: 27, z: -3, y: 5, w: 5, d: 5, h: 1.2 },
+             { x: 37, z: 3, y: 8, w: 4.5, d: 4.5, h: 1.2 }],
+    stars: [[18, 3], [37, 3]],
+    enemies: [[9, -3], [18, 3], [27, -3], [45, 0]],
+    hint: 'ステージ7。長い影の旅。影を落として魔物を落とすのも有効' },
+  { platforms: [[-4, 12], [24, 6], [52, 12]], goalX: 54,
+    blocks: [{ x: 8, z: 3, y: 7, w: 5, d: 5, h: 1.2 },
+             { x: 15.5, z: -3, y: 10, w: 4.5, d: 4.5, h: 1.2 },
+             { x: 34, z: -3, y: 6, w: 5.5, d: 5.5, h: 1.2 },
+             { x: 44, z: 3, y: 9, w: 4.5, d: 4.5, h: 1.2 }],
+    stars: [[15.5, -3], [34, -3], [44, 3]],
+    enemies: [[8, 3], [24, 0], [34, -3], [44, 3], [50, -2]],
+    hint: 'ステージ8。高いブロックの影は大きく動くよ' },
+  { platforms: [[-4, 12], [18, 6], [36, 6], [58, 12]], goalX: 60,
+    blocks: [{ x: 7, z: -3, y: 7, w: 5, d: 5, h: 1.2 },
+             { x: 27, z: 3, y: 6, w: 5.5, d: 5.5, h: 1.2 },
+             { x: 47, z: -3, y: 8, w: 5, d: 5, h: 1.2 }],
+    stars: [[7, -3], [27, 3], [47, -3]],
+    enemies: [[7, -3], [18, 2], [27, 3], [36, -2], [47, -3]],
+    hint: 'ステージ9。足場を乗り継ぐ長丁場' },
+  { platforms: [[-4, 12], [62, 12]], goalX: 64,
+    blocks: [{ x: 9, z: 3, y: 6, w: 5, d: 5, h: 1.2 },
+             { x: 18, z: -3, y: 9, w: 4.5, d: 4.5, h: 1.2 },
+             { x: 28, z: 3, y: 5.5, w: 5.5, d: 5.5, h: 1.2 },
+             { x: 38, z: -3, y: 9, w: 4.5, d: 4.5, h: 1.2 },
+             { x: 48, z: 3, y: 6, w: 5, d: 5, h: 1.2 }],
+    stars: [[18, -3], [28, 3], [48, 3]],
+    enemies: [[9, 3], [18, -3], [28, 3], [38, -3], [48, 3], [59, 0]],
+    hint: '最終ステージ！ 影の建築家マスターを目指そう' },
 ];
 const isSmallScreen = () => Math.min(innerWidth, innerHeight) < 640;
 
@@ -380,6 +519,13 @@ let standingBlock = -1;
 let prevShadowCenters = [];
 let shadowVisuals = [];   // { fill, outline }
 let coyoteTimer = 0, jumpBufferTimer = 0;
+let enemies = [];          // {mesh, x, y, z, vy, hp, homeX, homeZ, phase, flash}
+let projectiles = [];      // {mesh, vx, vz, life}
+let playerHp = 3, kills = 0;
+let stageStartStars = 0, stageStartKills = 0;   // やられたらステージ開始時点に戻す
+let score = 0, stageStartScore = 0, stageTime = 0;
+let invincibleTimer = 0, attackCooldown = 0;
+let started = false;       // 操作説明を閉じるまでゲーム停止
 
 // 足元インジケーター
 const groundRing = new THREE.Mesh(
@@ -390,6 +536,50 @@ groundRing.rotation.x = -Math.PI / 2;
 groundRing.position.y = 0.06;
 scene.add(groundRing);
 
+// 影の魔物
+function makeEnemy() {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x3d348b, roughness: 0.55, emissive: 0x1a1446, emissiveIntensity: 0.7
+  });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.58, 22, 16), bodyMat);
+  body.position.y = 0.58;
+  body.scale.set(1, 0.92, 0.95);
+  g.add(body);
+  // ツノ
+  [-0.3, 0.3].forEach(x => {
+    const horn = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.5, 10),
+      new THREE.MeshStandardMaterial({ color: 0x191233, roughness: 0.6 })
+    );
+    horn.position.set(x, 1.18, 0);
+    horn.rotation.z = x > 0 ? -0.35 : 0.35;
+    g.add(horn);
+  });
+  // 目（赤く光る）
+  [-0.2, 0.2].forEach(x => {
+    const eye = new THREE.Mesh(
+      new THREE.SphereGeometry(0.1, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff5252 })
+    );
+    eye.position.set(x, 0.72, 0.5);
+    g.add(eye);
+  });
+  // ギザギザの口
+  for (let i = 0; i < 4; i++) {
+    const tooth = new THREE.Mesh(
+      new THREE.ConeGeometry(0.06, 0.16, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    tooth.position.set(-0.18 + i * 0.12, 0.42, 0.53);
+    tooth.rotation.x = Math.PI;
+    g.add(tooth);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.userData.bodyMat = bodyMat;
+  return g;
+}
+
 const blockColors = [0xffb3c1, 0xa8dadc, 0xffd6a5, 0xbdb2ff, 0xcaffbf];
 function disposeGroup(group) {
   group.traverse(o => {
@@ -399,8 +589,15 @@ function disposeGroup(group) {
     }
   });
 }
-function loadStage(i) {
+function loadStage(i, isRetry = false) {
   stageIdx = i;
+  stageTime = 0;
+  document.getElementById('stageTotal').textContent = STAGES.length;
+  if (!isRetry) {
+    stageStartStars = totalStars;
+    stageStartKills = kills;
+    stageStartScore = score;
+  }
   document.getElementById('stage').textContent = i + 1;
   if (stageGroup) {
     scene.remove(stageGroup);
@@ -481,7 +678,23 @@ function loadStage(i) {
     starMeshes.push(star);
   });
 
+  // 影の魔物
+  enemies = [];
+  projectiles.forEach(p => { scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); });
+  projectiles = [];
+  (s.enemies || []).forEach(([ex, ez], ei) => {
+    const mesh = makeEnemy();
+    mesh.position.set(ex, 0, ez);
+    stageGroup.add(mesh);
+    enemies.push({
+      mesh, x: ex, y: 0, z: ez, vy: 0, hp: 2,
+      homeX: ex, homeZ: ez, phase: ei * 2.3, flash: 0, dead: false
+    });
+  });
+
   scene.add(stageGroup);
+  playerHp = 3;
+  updateHpHud();
   checkpoint = { x: s.platforms[0][0], z: 0 };
   player = { x: checkpoint.x, y: 0, z: 0, vy: 0, grounded: true, heading: Math.PI / 2 };
   playerVx = 0; playerVz = 0;
@@ -489,9 +702,19 @@ function loadStage(i) {
   prevShadowCenters = s.blocks.map(b => polygonCentroid(shadowPolygon(b)));
   state = 'play';
 }
+function updateHpHud() {
+  document.getElementById('hp').textContent =
+    '❤️'.repeat(Math.max(playerHp, 0)) + '🖤'.repeat(Math.max(3 - playerHp, 0));
+}
 function resetGame() {
   totalStars = 0;
+  kills = 0;
+  score = 0;
+  playerHp = 3;
   document.getElementById('stars').textContent = 0;
+  document.getElementById('kills').textContent = 0;
+  document.getElementById('score').textContent = 0;
+  updateHpHud();
   document.getElementById('msg').style.display = 'none';
   sunAz = targetSunAz = 1.1;
   sunEl = targetSunEl = 0.85;
@@ -639,8 +862,54 @@ btnJ.addEventListener('touchend', jumpOff);
 btnJ.addEventListener('touchcancel', jumpOff);
 btnJ.addEventListener('contextmenu', e => e.preventDefault());
 
+// 攻撃ボタン
+const btnA = document.getElementById('btnA');
+let attackHeld = false;
+const attackOn = e => { attackHeld = true; e.preventDefault(); e.stopPropagation(); };
+const attackOff = e => { attackHeld = false; e.preventDefault(); };
+btnA.addEventListener('mousedown', attackOn);
+btnA.addEventListener('touchstart', attackOn, { passive: false });
+btnA.addEventListener('mouseup', attackOff);
+btnA.addEventListener('mouseleave', attackOff);
+btnA.addEventListener('touchend', attackOff);
+btnA.addEventListener('touchcancel', attackOff);
+btnA.addEventListener('contextmenu', e => e.preventDefault());
+
+// 太陽（影）操作ボタン：押している間ずっと回る
+const sunPadState = { left: false, right: false, up: false, down: false };
+function bindSunPad(id, key) {
+  const el = document.getElementById(id);
+  const on = e => { sunPadState[key] = true; e.preventDefault(); e.stopPropagation(); };
+  const off = e => { sunPadState[key] = false; e.preventDefault(); };
+  el.addEventListener('mousedown', on);
+  el.addEventListener('touchstart', on, { passive: false });
+  el.addEventListener('mouseup', off);
+  el.addEventListener('mouseleave', off);
+  el.addEventListener('touchend', off);
+  el.addEventListener('touchcancel', off);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
+bindSunPad('sunL', 'left');
+bindSunPad('sunR', 'right');
+bindSunPad('sunUp', 'up');
+bindSunPad('sunDown', 'down');
+
+// 操作説明オーバーレイ
+const startEl = document.getElementById('start');
+document.getElementById('startBtn').addEventListener('click', () => {
+  startEl.style.display = 'none';
+  started = true;
+});
+document.getElementById('btnHelp').addEventListener('click', () => {
+  startEl.style.display = 'flex';
+  started = false;
+  document.getElementById('startBtn').textContent = '▶ ゲームに戻る';
+});
+
 window.addEventListener('blur', () => {
   padState.jump = false;
+  attackHeld = false;
+  sunPadState.left = sunPadState.right = sunPadState.up = sunPadState.down = false;
   dragId = null;
   stickReset();
   for (const k in keys) keys[k] = false;
@@ -648,12 +917,12 @@ window.addEventListener('blur', () => {
 
 // ---------- ゲーム進行 ----------
 let floaterTimer = null;
-function floater(text) {
+function floater(text, ms = 1500) {
   const f = document.getElementById('floater');
   f.textContent = text;
   f.style.opacity = 1;
   clearTimeout(floaterTimer);
-  floaterTimer = setTimeout(() => f.style.opacity = 0, 1500);
+  floaterTimer = setTimeout(() => f.style.opacity = 0, ms);
 }
 function burst(x, y, z, colors, n = 42) {
   for (let i = 0; i < n; i++) {
@@ -674,8 +943,10 @@ function burst(x, y, z, colors, n = 42) {
 function step(dt, t) {
   const s = STAGES[stageIdx];
 
-  if (keys['q'] || keys['Q']) targetSunAz = THREE.MathUtils.clamp(targetSunAz - dt * 1.1, -2.1, 2.1);
-  if (keys['e'] || keys['E']) targetSunAz = THREE.MathUtils.clamp(targetSunAz + dt * 1.1, -2.1, 2.1);
+  if (keys['q'] || keys['Q'] || sunPadState.left) targetSunAz = THREE.MathUtils.clamp(targetSunAz - dt * 1.1, -2.1, 2.1);
+  if (keys['e'] || keys['E'] || sunPadState.right) targetSunAz = THREE.MathUtils.clamp(targetSunAz + dt * 1.1, -2.1, 2.1);
+  if (sunPadState.up) targetSunEl = THREE.MathUtils.clamp(targetSunEl + dt * 0.8, 0.45, 1.35);
+  if (sunPadState.down) targetSunEl = THREE.MathUtils.clamp(targetSunEl - dt * 0.8, 0.45, 1.35);
   const sunLerp = Math.min(1, dt * 7);
   sunAz += (targetSunAz - sunAz) * sunLerp;
   sunEl += (targetSunEl - sunEl) * sunLerp;
@@ -704,7 +975,11 @@ function step(dt, t) {
     updateShadowVisual(shadowVisuals[i], poly, player.grounded && standingBlock === i);
   });
 
-  if (state === 'play') {
+  if (state === 'play' && started) {
+    stageTime += dt;
+    const mm = Math.floor(stageTime / 60);
+    const ss = String(Math.floor(stageTime % 60)).padStart(2, '0');
+    document.getElementById('time').textContent = `${mm}:${ss}`;
     // 影に乗ったまま太陽を回すと、影と一緒に運ばれる
     if (player.grounded && standingBlock >= 0) {
       player.x += centers[standingBlock].x - prevShadowCenters[standingBlock].x;
@@ -801,10 +1076,149 @@ function step(dt, t) {
       }
     });
 
+    // ---------- 攻撃（星投げ） ----------
+    attackCooldown = Math.max(0, attackCooldown - dt);
+    invincibleTimer = Math.max(0, invincibleTimer - dt);
+    const wantAttack = keys['f'] || keys['F'] || keys['j'] || keys['J'] || attackHeld;
+    if (wantAttack && attackCooldown <= 0) {
+      attackCooldown = 0.34;
+      const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.34),
+        new THREE.MeshStandardMaterial({ color: 0xffd54f, emissive: 0xcc8800, emissiveIntensity: 0.8 })
+      );
+      mesh.position.set(player.x, player.y + 0.85, player.z);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      const sp = 17;
+      projectiles.push({
+        mesh,
+        vx: Math.sin(player.heading) * sp,
+        vz: Math.cos(player.heading) * sp,
+        life: 1.1
+      });
+    }
+    // 弾の移動と命中
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const p = projectiles[i];
+      p.life -= dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.y += dt * 14;
+      p.mesh.rotation.x += dt * 9;
+      let remove = p.life <= 0;
+      if (!remove) {
+        for (const e of enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(p.mesh.position.x - e.x, p.mesh.position.z - e.z) < 0.95 &&
+              Math.abs(p.mesh.position.y - (e.y + 0.6)) < 1.1) {
+            e.hp--;
+            e.flash = 0.18;
+            remove = true;
+            if (e.hp <= 0) {
+              e.dead = true;
+              e.mesh.visible = false;
+              kills++;
+              document.getElementById('kills').textContent = kills;
+              floater('👾 倒した！');
+              burst(e.x, e.y + 0.8, e.z, [0x7b2ff7, 0x3d348b, 0xffd54f], 46);
+            } else {
+              burst(e.x, e.y + 0.8, e.z, [0xffd54f, 0xffffff], 16);
+            }
+            break;
+          }
+        }
+      }
+      if (remove) {
+        scene.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        projectiles.splice(i, 1);
+      }
+    }
+
+    // ---------- 敵の動き ----------
+    enemies.forEach(e => {
+      if (e.dead) return;
+      e.flash = Math.max(0, e.flash - dt);
+      e.mesh.userData.bodyMat.emissive.setHex(e.flash > 0 ? 0xff5252 : 0x1a1446);
+      const dx = player.x - e.x, dz = player.z - e.z;
+      const dist = Math.hypot(dx, dz);
+      let mx = 0, mz = 0;
+      if (e.y >= -0.01 && dist < 9 && player.y < 2.5) {
+        // 近づくと追いかけてくる
+        const sp = 2.5;
+        mx = dx / (dist || 1) * sp;
+        mz = dz / (dist || 1) * sp;
+      } else if (e.y >= -0.01) {
+        // ふだんはホームの周りをうろうろ
+        const tx = e.homeX + Math.sin(t * 0.55 + e.phase) * 2.2;
+        const tz = e.homeZ + Math.cos(t * 0.42 + e.phase) * 1.8;
+        mx = (tx - e.x) * 0.9;
+        mz = (tz - e.z) * 0.9;
+      }
+      e.x += mx * dt;
+      e.z += mz * dt;
+      // 重力（影が無くなれば敵も落ちる）
+      const prevEY = e.y;
+      e.vy = Math.max(e.vy - 22 * dt, -15);
+      e.y += e.vy * dt;
+      if (e.vy <= 0 && prevEY >= -0.01 && e.y <= 0 && groundAt(e.x, e.z) !== -1) {
+        e.y = 0;
+        e.vy = 0;
+      }
+      if (e.y < -6.5) {
+        e.dead = true;
+        e.mesh.visible = false;
+        kills++;
+        document.getElementById('kills').textContent = kills;
+        floater('👾 影を外して落とした！');
+        return;
+      }
+      e.mesh.position.set(e.x, e.y + Math.abs(Math.sin(t * 6 + e.phase)) * 0.12, e.z);
+      if (Math.hypot(mx, mz) > 0.2) e.mesh.rotation.y = Math.atan2(mx, mz);
+      const squash = 1 + Math.sin(t * 6 + e.phase) * 0.07;
+      e.mesh.scale.set(2 - squash > 1.07 ? 1.07 : 2 - squash, squash, 1);
+
+      // むぎに接触したらダメージ
+      if (invincibleTimer <= 0 && dist < 1.05 && Math.abs(player.y - e.y) < 1.2) {
+        playerHp--;
+        updateHpHud();
+        invincibleTimer = 1.4;
+        floater(playerHp > 0 ? '💥 いたい！' : '💫 やられちゃった…');
+        burst(player.x, player.y + 0.8, player.z, [0xff5252, 0xffffff], 26);
+        // ノックバック
+        playerVx = (dx / (dist || 1)) * 8;
+        playerVz = (dz / (dist || 1)) * 8;
+        player.vy = 6;
+        player.grounded = false;
+        if (playerHp <= 0) {
+          // やられたらステージ最初から（そのステージで集めた分も戻る）
+          totalStars = stageStartStars;
+          kills = stageStartKills;
+          score = stageStartScore;
+          document.getElementById('stars').textContent = totalStars;
+          document.getElementById('kills').textContent = kills;
+          document.getElementById('score').textContent = score;
+          floater('💫 やられちゃった… ステージ最初から！');
+          loadStage(stageIdx, true);
+          invincibleTimer = 2;
+        }
+      }
+    });
+
     if (player.x >= s.goalX - 0.4 && Math.abs(player.z) < 4 && player.y < 3) {
       state = 'result';
-      resultTimer = 1.7;
-      floater(stageIdx + 1 >= STAGES.length ? '🎉 全ステージクリア！' : '🎉 ゴール！');
+      resultTimer = 2.4;
+      // スコア計算：クリア＋倒した数＋残りHP＋速さ
+      const stageKills = kills - stageStartKills;
+      const timeBonus = Math.max(0, Math.round(90 - stageTime)) * 10;
+      const stageScore = 1000 + stageKills * 300 + playerHp * 200 + timeBonus;
+      score += stageScore;
+      document.getElementById('score').textContent = score;
+      floater(
+        (stageIdx + 1 >= STAGES.length ? '🎉 全ステージクリア！' : '🎉 ゴール！') +
+        `\n🏆 +${stageScore}点（👾${stageKills}×300 / ❤️${playerHp}×200 / ⏱ボーナス${timeBonus}）`, 2300
+      );
       burst(s.goalX, 2.4, 0, [0xff5252, 0xffd54f, 0x42a5f5, 0x8bc34a], 70);
     }
   } else if (state === 'result') {
@@ -833,6 +1247,8 @@ function step(dt, t) {
   );
   mugi.rotation.y = player.heading;
   mugi.rotation.x = player.grounded ? 0 : THREE.MathUtils.clamp(-player.vy * 0.014, -0.32, 0.32);
+  // 無敵時間中は点滅
+  mugi.visible = invincibleTimer <= 0 || Math.floor(t * 12) % 2 === 0;
 
   // 足元リング
   groundRing.position.x = player.x;
@@ -879,15 +1295,20 @@ function step(dt, t) {
 function endGame() {
   state = 'over';
   const maxStars = STAGES.reduce((a, s) => a + s.stars.length, 0);
-  document.getElementById('msgTitle').textContent = '🎉 全ステージクリア！';
+  let rank;
+  if (score >= 30000)      rank = '🏆 影の建築家マスター！';
+  else if (score >= 24000) rank = '🥇 一流の影使い！';
+  else if (score >= 18000) rank = '🥈 なかなかの腕前';
+  else                     rank = '🥉 修行あるのみ';
+  document.getElementById('msgTitle').textContent = `🎉 全${STAGES.length}ステージクリア！`;
   document.getElementById('msgBody').textContent =
-    `影の建築家マスター！\nスター ⭐${totalStars}/${maxStars} を集めました。`;
+    `${rank}\n🏆 スコア ${score} 点\n⭐ ${totalStars}/${maxStars}　👾 ${kills} 体撃破`;
   document.getElementById('msg').style.display = 'flex';
 }
 document.getElementById('retryBtn').onclick = resetGame;
 document.getElementById('shareBtn').onclick = async () => {
   const maxStars = STAGES.reduce((a, s) => a + s.stars.length, 0);
-  const text = `🌗影の建築家を全5ステージクリア！ ⭐${totalStars}/${maxStars}でした #影の建築家`;
+  const text = `🌗影の建築家を全${STAGES.length}ステージクリア！ 🏆${score}点 ⭐${totalStars}/${maxStars} 👾${kills}体撃破でした #影の建築家`;
   try {
     await navigator.clipboard.writeText(text);
     document.getElementById('shareBtn').textContent = 'コピーしたよ！';
