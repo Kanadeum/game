@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>惑星配達</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif;
+    background: radial-gradient(ellipse at 50% 30%, #1b2a52, #0a0f26 70%);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+    color: #fff;
+  }
+  h1 { font-size: 27px; margin: 12px 0 4px; text-shadow: 0 0 14px rgba(120,180,255,.8); }
+  #hud {
+    display: flex; gap: 16px; font-size: 16px; font-weight: bold;
+    background: rgba(255,255,255,.13); padding: 6px 18px; border-radius: 999px; margin: 4px 0;
+  }
+  #wrap { position: relative; }
+  canvas {
+    border: 3px solid rgba(140,190,255,.55); border-radius: 18px;
+    box-shadow: 0 10px 34px rgba(0,0,0,.6);
+    cursor: grab; max-width: 97vw;
+    background: radial-gradient(ellipse at 50% 35%, #16244d, #070b20 75%);
+  }
+  canvas:active { cursor: grabbing; }
+  #msg {
+    position: absolute; inset: 0; display: none;
+    flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(8,12,34,.92); border-radius: 15px; text-align: center; padding: 20px;
+  }
+  #msg h2 { font-size: 30px; margin-bottom: 8px; }
+  #msg p { font-size: 18px; margin-bottom: 16px; white-space: pre-line; }
+  button {
+    font-family: inherit; font-size: 17px; font-weight: bold;
+    background: #ff8f00; color: #fff; border: none; border-radius: 999px;
+    padding: 10px 26px; margin: 4px; cursor: pointer; box-shadow: 0 4px 0 #c66900;
+  }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #c66900; }
+  #hint { font-size: 15px; margin: 9px 0 14px; font-weight: bold; opacity: .92; text-align: center; }
+</style>
+</head>
+<body>
+<h1>🪐 惑星配達 📦</h1>
+<div id="hud">
+  <span>ステージ: <span id="stage">1</span>/8</span>
+  <span>発射: <span id="shots">0</span>回</span>
+  <span>⭐ <span id="stars">0</span></span>
+</div>
+<div id="wrap">
+  <canvas id="game" width="920" height="600"></canvas>
+  <div id="msg">
+    <h2 id="msgTitle"></h2>
+    <p id="msgBody"></p>
+    <div>
+      <button id="shareBtn">結果をコピーしてシェア</button>
+      <button id="retryBtn">最初から</button>
+    </div>
+  </div>
+</div>
+<div id="hint">ドラッグで引っ張って離すと発射！ 惑星の重力で曲げて、🏠にそっと着地させよう</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+// ステージ定義: start=出発惑星, goal=配達先惑星, planets=重力惑星たち {x,y,r,mu,color}
+const STAGES = [
+  { start: {x:110,y:430,r:44}, goal: {x:790,y:180,r:48},
+    planets: [] },
+  { start: {x:100,y:150,r:42}, goal: {x:800,y:450,r:46},
+    planets: [{x:460,y:300,r:52,mu:26000,color:'#c77dff'}] },
+  { start: {x:110,y:470,r:40}, goal: {x:810,y:140,r:44},
+    planets: [{x:330,y:220,r:46,mu:22000,color:'#ff8fa3'},
+              {x:600,y:400,r:50,mu:24000,color:'#64dfdf'}] },
+  { start: {x:120,y:300,r:42}, goal: {x:800,y:300,r:46},
+    planets: [{x:460,y:300,r:64,mu:34000,color:'#ffb703'}] },
+  { start: {x:100,y:120,r:38}, goal: {x:820,y:490,r:44},
+    planets: [{x:300,y:420,r:48,mu:23000,color:'#80ed99'},
+              {x:560,y:170,r:54,mu:28000,color:'#f15bb5'},
+              {x:700,y:400,r:36,mu:16000,color:'#fee440'}] },
+  { start: {x:110,y:500,r:42}, goal: {x:810,y:110,r:42},
+    planets: [{x:460,y:300,r:40,mu:52000,color:'#22223b', blackhole:true}] },
+  { start: {x:100,y:300,r:40}, goal: {x:820,y:300,r:44},
+    planets: [{x:320,y:140,r:44,mu:22000,color:'#4cc9f0'},
+              {x:320,y:460,r:44,mu:22000,color:'#4cc9f0'},
+              {x:600,y:300,r:52,mu:26000,color:'#f72585'}] },
+  { start: {x:90,y:520,r:38}, goal: {x:830,y:90,r:42},
+    planets: [{x:280,y:300,r:50,mu:26000,color:'#90e0a8'},
+              {x:500,y:120,r:44,mu:22000,color:'#ffd166'},
+              {x:640,y:430,r:56,mu:30000,color:'#c77dff'},
+              {x:460,y:520,r:36,mu:17000,color:'#ff8fa3'}] },
+];
+
+let stageIdx = 0, shots = 0, totalStars = 0, stageShots = 0;
+let state = 'ready';   // ready | aiming | flying | result | over
+let ship = null;       // {x,y,vx,vy,angle}
+let dragStart = null, dragNow = null;
+let trail = [];
+let particles = [], floaters = [];
+let resultTimer = 0;
+const starsBg = Array.from({length: 130}, () => ({
+  x: Math.random() * W, y: Math.random() * H,
+  r: Math.random() * 1.7 + 0.4, tw: Math.random() * Math.PI * 2
+}));
+
+function stage() { return STAGES[stageIdx]; }
+function allPlanets() {
+  const s = stage();
+  return [
+    { ...s.start, mu: 20000, color: '#7ac74f', kind: 'start' },
+    { ...s.goal,  mu: 22000, color: '#5aa9e6', kind: 'goal' },
+    ...s.planets.map(p => ({ ...p, kind: p.blackhole ? 'blackhole' : 'planet' }))
+  ];
+}
+function shipStartPos() {
+  const s = stage().start;
+  // 出発惑星の、配達先に近い側の表面
+  const g = stage().goal;
+  const a = Math.atan2(g.y - s.y, g.x - s.x);
+  return { x: s.x + Math.cos(a) * (s.r + 12), y: s.y + Math.sin(a) * (s.r + 12) };
+}
+function resetShip() {
+  const p = shipStartPos();
+  ship = { x: p.x, y: p.y, vx: 0, vy: 0, angle: -0.6 };
+  trail = [];
+  state = 'ready';
+}
+function loadStage(i) {
+  stageIdx = i; stageShots = 0;
+  document.getElementById('stage').textContent = i + 1;
+  resetShip();
+}
+function resetGame() {
+  shots = 0; totalStars = 0;
+  document.getElementById('shots').textContent = 0;
+  document.getElementById('stars').textContent = 0;
+  document.getElementById('msg').style.display = 'none';
+  loadStage(0);
+}
+
+// 重力加速度
+function gravityAt(x, y) {
+  let ax = 0, ay = 0;
+  for (const p of allPlanets()) {
+    const dx = p.x - x, dy = p.y - y;
+    const d2 = dx * dx + dy * dy + 900;         // ソフトニング
+    const d = Math.sqrt(d2);
+    const f = p.mu / d2;
+    ax += dx / d * f;
+    ay += dy / d * f;
+  }
+  return { ax, ay };
+}
+function simulate(x, y, vx, vy, dt) {
+  const g = gravityAt(x, y);
+  vx += g.ax * dt; vy += g.ay * dt;
+  x += vx * dt; y += vy * dt;
+  return { x, y, vx, vy };
+}
+
+// ---------- 入力（スリングショット） ----------
+function pos(e) {
+  const r = canvas.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return {
+    x: (t.clientX - r.left) * (W / r.width),
+    y: (t.clientY - r.top) * (H / r.height)
+  };
+}
+function launchVelocity() {
+  // 引っ張った逆方向へ飛ぶ
+  const dx = dragStart.x - dragNow.x;
+  const dy = dragStart.y - dragNow.y;
+  const scale = 1.55;
+  let vx = dx * scale, vy = dy * scale;
+  const sp = Math.hypot(vx, vy), max = 430;
+  if (sp > max) { vx *= max / sp; vy *= max / sp; }
+  return { vx, vy };
+}
+function down(e) {
+  if (state !== 'ready') return;
+  dragStart = pos(e); dragNow = dragStart;
+  state = 'aiming';
+  e.preventDefault();
+}
+function move(e) {
+  if (state !== 'aiming') return;
+  dragNow = pos(e);
+  e.preventDefault();
+}
+function up(e) {
+  if (state !== 'aiming') return;
+  const pull = Math.hypot(dragStart.x - dragNow.x, dragStart.y - dragNow.y);
+  if (pull < 18) { state = 'ready'; return; }
+  const v = launchVelocity();
+  ship.vx = v.vx; ship.vy = v.vy;
+  state = 'flying';
+  shots++; stageShots++;
+  document.getElementById('shots').textContent = shots;
+  e.preventDefault();
+}
+canvas.addEventListener('mousedown', down);
+window.addEventListener('mousemove', move);
+window.addEventListener('mouseup', up);
+canvas.addEventListener('touchstart', down, { passive: false });
+window.addEventListener('touchmove', move, { passive: false });
+window.addEventListener('touchend', up, { passive: false });
+
+// ---------- 判定 ----------
+function burst(x, y, colors, n = 40) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 40 + Math.random() * 220;
+    particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      r: 2 + Math.random() * 3.5,
+      color: colors[i % colors.length],
+      life: 0.8 + Math.random() * 0.6
+    });
+  }
+}
+function floater(text, color = '#ffd54f') {
+  floaters.push({ x: W / 2, y: 110, text, color, life: 100 });
+}
+function fail(reason) {
+  floater(reason, '#ff8fa3');
+  burst(ship.x, ship.y, ['#ff8fa3', '#ffd54f', '#ffffff'], 26);
+  state = 'result';
+  resultTimer = 1.4;
+  ship.hidden = true;
+}
+function succeed() {
+  const stars = stageShots <= 1 ? 3 : stageShots === 2 ? 2 : 1;
+  totalStars += stars;
+  document.getElementById('stars').textContent = totalStars;
+  floater(`📦 配達完了！ ${'⭐'.repeat(stars)}`);
+  burst(ship.x, ship.y, ['#ffd54f', '#8bc34a', '#42a5f5', '#ff8fa3'], 60);
+  state = 'result';
+  resultTimer = 1.8;
+  ship.delivered = true;
+}
+
+function step(dt) {
+  if (state !== 'flying') return;
+  const sub = 4, sdt = dt / sub;
+  for (let k = 0; k < sub; k++) {
+    const s = simulate(ship.x, ship.y, ship.vx, ship.vy, sdt);
+    ship.x = s.x; ship.y = s.y; ship.vx = s.vx; ship.vy = s.vy;
+    const speed = Math.hypot(ship.vx, ship.vy);
+    if (speed > 8) ship.angle = Math.atan2(ship.vy, ship.vx);
+
+    for (const p of allPlanets()) {
+      const d = Math.hypot(ship.x - p.x, ship.y - p.y);
+      if (p.kind === 'blackhole' && d < p.r * 0.55) {
+        fail('🕳️ ブラックホールに吸い込まれた…');
+        return;
+      }
+      if (d < p.r + 9) {
+        if (p.kind === 'goal') {
+          if (speed < 215) succeed();
+          else fail('💥 速すぎて激突した… もっとそっと！');
+        } else if (p.kind === 'start' && stageShots > 0 && speed < 60) {
+          fail('↩️ 出発地点に戻ってきちゃった');
+        } else {
+          fail('💥 惑星にぶつかった…');
+        }
+        return;
+      }
+    }
+    if (ship.x < -90 || ship.x > W + 90 || ship.y < -90 || ship.y > H + 90) {
+      fail('🌌 宇宙の彼方へ飛んでいった…');
+      return;
+    }
+  }
+  trail.push({ x: ship.x, y: ship.y });
+  if (trail.length > 90) trail.shift();
+}
+
+// ---------- 描画 ----------
+function drawPlanet(p, t) {
+  // 重力圏のうっすらした円
+  if (p.kind !== 'start') {
+    ctx.strokeStyle = 'rgba(140,190,255,.14)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 9]);
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 42, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (p.kind === 'blackhole') {
+    const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.r);
+    grad.addColorStop(0, '#000');
+    grad.addColorStop(0.55, '#1a1033');
+    grad.addColorStop(0.85, '#7b2ff7');
+    grad.addColorStop(1, 'rgba(123,47,247,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    // 降着円盤
+    ctx.save();
+    ctx.translate(p.x, p.y); ctx.rotate(t * 0.7);
+    ctx.strokeStyle = 'rgba(255,180,84,.85)';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.ellipse(0, 0, p.r * 1.25, p.r * 0.34, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  const grad = ctx.createRadialGradient(
+    p.x - p.r * 0.4, p.y - p.r * 0.4, p.r * 0.15,
+    p.x, p.y, p.r
+  );
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(0.25, p.color);
+  grad.addColorStop(1, shade(p.color, -55));
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  // 模様
+  ctx.save();
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,.18)';
+  [[-0.35,-0.1,0.34],[0.3,0.25,0.42],[0.05,-0.45,0.26]].forEach(([ox, oy, orr]) => {
+    ctx.beginPath();
+    ctx.ellipse(p.x + ox * p.r, p.y + oy * p.r, orr * p.r, orr * p.r * 0.55, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+  // 土星っぽい輪（大きめの惑星）
+  if (p.r >= 52 && p.kind === 'planet') {
+    ctx.strokeStyle = 'rgba(255,224,178,.75)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, p.r * 1.45, p.r * 0.36, -0.32, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (p.kind === 'goal') {
+    const bob = Math.sin(t * 3) * 4;
+    ctx.font = '34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🏠', p.x, p.y - p.r - 14 + bob);
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText('配達先', p.x, p.y - p.r - 52 + bob);
+  }
+  if (p.kind === 'start') {
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#b9f6ca';
+    ctx.fillText('出発', p.x, p.y - p.r - 12);
+  }
+}
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, Math.min(255, (n >> 16) + amt));
+  const g = Math.max(0, Math.min(255, ((n >> 8) & 0xff) + amt));
+  const b = Math.max(0, Math.min(255, (n & 0xff) + amt));
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawShip() {
+  if (!ship || ship.hidden) return;
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.angle);
+  // 炎（飛行中）
+  if (state === 'flying') {
+    const fl = 16 + Math.random() * 12;
+    const grad = ctx.createLinearGradient(-14, 0, -14 - fl, 0);
+    grad.addColorStop(0, 'rgba(255,200,60,.95)');
+    grad.addColorStop(1, 'rgba(255,90,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-13, -6); ctx.lineTo(-14 - fl, 0); ctx.lineTo(-13, 6);
+    ctx.closePath(); ctx.fill();
+  }
+  // 本体
+  ctx.fillStyle = '#eceff1';
+  ctx.beginPath();
+  ctx.moveTo(18, 0);
+  ctx.quadraticCurveTo(6, -11, -12, -9);
+  ctx.lineTo(-12, 9);
+  ctx.quadraticCurveTo(6, 11, 18, 0);
+  ctx.fill();
+  ctx.fillStyle = '#e53935';
+  ctx.beginPath();
+  ctx.moveTo(-8, -9); ctx.lineTo(-18, -17); ctx.lineTo(-13, -4); ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-8, 9); ctx.lineTo(-18, 17); ctx.lineTo(-13, 4); ctx.closePath(); ctx.fill();
+  // 窓
+  ctx.fillStyle = '#4fc3f7';
+  ctx.beginPath(); ctx.arc(6, 0, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#90a4ae'; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.restore();
+  // 荷物
+  ctx.font = '19px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('📦', ship.x, ship.y - 22);
+}
+
+function drawAim() {
+  if (state !== 'aiming') return;
+  const v = launchVelocity();
+  // 引っ張り線
+  ctx.strokeStyle = 'rgba(255,213,79,.9)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(ship.x, ship.y);
+  ctx.lineTo(ship.x - (dragStart.x - dragNow.x), ship.y - (dragStart.y - dragNow.y));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // 軌道予測
+  let s = { x: ship.x, y: ship.y, vx: v.vx, vy: v.vy };
+  ctx.fillStyle = 'rgba(255,213,79,.85)';
+  for (let i = 0; i < 70; i++) {
+    s = simulate(s.x, s.y, s.vx, s.vy, 0.045);
+    if (i % 3 === 0) {
+      ctx.beginPath(); ctx.arc(s.x, s.y, 3.4, 0, Math.PI * 2); ctx.fill();
+    }
+    let crashed = false;
+    for (const p of allPlanets()) {
+      if (Math.hypot(s.x - p.x, s.y - p.y) < p.r + 9) crashed = true;
+    }
+    if (crashed || s.x < -40 || s.x > W + 40 || s.y < -40 || s.y > H + 40) break;
+  }
+  // パワー表示
+  const power = Math.min(Math.hypot(v.vx, v.vy) / 430, 1);
+  ctx.fillStyle = 'rgba(255,255,255,.25)';
+  ctx.fillRect(ship.x - 45, ship.y - 58, 90, 10);
+  ctx.fillStyle = power > 0.8 ? '#e53935' : '#ffb300';
+  ctx.fillRect(ship.x - 45, ship.y - 58, 90 * power, 10);
+}
+
+function draw(t) {
+  ctx.clearRect(0, 0, W, H);
+  starsBg.forEach(s => {
+    ctx.globalAlpha = 0.45 + Math.sin(t * 2 + s.tw) * 0.35;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  allPlanets().forEach(p => drawPlanet(p, t));
+
+  // 軌跡
+  trail.forEach((p, i) => {
+    ctx.globalAlpha = i / trail.length * 0.55;
+    ctx.fillStyle = '#ffd54f';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  drawAim();
+  drawShip();
+
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => {
+    p.life -= 1 / 60;
+    p.x += p.vx / 60; p.y += p.vy / 60;
+    p.vx *= 0.985; p.vy *= 0.985;
+    ctx.globalAlpha = Math.min(1, p.life * 1.8);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  floaters = floaters.filter(f => f.life > 0);
+  floaters.forEach(f => {
+    f.life--;
+    ctx.globalAlpha = Math.min(1, f.life / 35);
+    ctx.font = 'bold 32px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(8,12,34,.85)';
+    ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  });
+  ctx.globalAlpha = 1;
+}
+
+function endGame() {
+  state = 'over';
+  const max = STAGES.length * 3;
+  let rank;
+  if (totalStars >= max - 2)     rank = '🏆 宇宙一の配達員！';
+  else if (totalStars >= 17)     rank = '🥇 一流の航法士！';
+  else if (totalStars >= 12)     rank = '🥈 なかなかの腕前';
+  else                           rank = '🥉 修行あるのみ';
+  document.getElementById('msgTitle').textContent = `全ステージ配達完了！ ⭐${totalStars}/${max}`;
+  document.getElementById('msgBody').textContent =
+    `${rank}\n発射 ${shots} 回で全8ステージクリアでした。`;
+  document.getElementById('msg').style.display = 'flex';
+}
+document.getElementById('retryBtn').onclick = resetGame;
+document.getElementById('shareBtn').onclick = async () => {
+  const text = `🪐惑星配達を全8ステージクリア！ ⭐${totalStars}/24、発射${shots}回でした #惑星配達`;
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById('shareBtn').textContent = 'コピーしたよ！';
+  } catch {
+    prompt('コピーしてシェアしてね', text);
+  }
+};
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.033);
+  last = now;
+  step(dt);
+  if (state === 'result') {
+    resultTimer -= dt;
+    if (resultTimer <= 0) {
+      if (ship.delivered) {
+        if (stageIdx + 1 >= STAGES.length) endGame();
+        else loadStage(stageIdx + 1);
+      } else {
+        resetShip();
+      }
+    }
+  }
+  draw(now / 1000);
+  requestAnimationFrame(loop);
+}
+resetGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

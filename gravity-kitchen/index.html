@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>重力キッチン</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif;
+    background: linear-gradient(#2b1d3a, #4a2c5a 60%, #6b3a6e);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+    color: #fff;
+  }
+  h1 { font-size: 27px; margin: 12px 0 4px; text-shadow: 2px 2px 0 rgba(0,0,0,.35); }
+  #hud {
+    display: flex; gap: 16px; font-size: 16px; font-weight: bold;
+    background: rgba(255,255,255,.16); padding: 6px 18px; border-radius: 999px; margin: 4px 0;
+  }
+  #order {
+    display: flex; gap: 6px; align-items: center; font-size: 15px; font-weight: bold;
+    background: #fff8e6; color: #5b3a1a; padding: 7px 16px; border-radius: 14px; margin: 6px 0;
+    box-shadow: 0 4px 12px rgba(0,0,0,.3);
+  }
+  #order .ing { font-size: 24px; opacity: .32; filter: grayscale(.7); transition: all .2s; }
+  #order .ing.done { opacity: .45; filter: none; }
+  #order .ing.next {
+    opacity: 1; filter: none; transform: scale(1.35);
+    background: #ffe082; border-radius: 10px; padding: 0 4px;
+    box-shadow: 0 0 0 3px #ff8f00;
+  }
+  #wrap { position: relative; }
+  canvas {
+    border: 4px solid #ffd54f; border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    cursor: grab; max-width: 96vw; background: #fff3d6;
+  }
+  canvas:active { cursor: grabbing; }
+  #msg {
+    position: absolute; inset: 0; display: none;
+    flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(43,29,58,.92); border-radius: 14px; text-align: center; padding: 20px;
+  }
+  #msg h2 { font-size: 30px; margin-bottom: 8px; }
+  #msg p { font-size: 18px; margin-bottom: 16px; white-space: pre-line; }
+  button {
+    font-family: inherit; font-size: 17px; font-weight: bold;
+    background: #ff8f00; color: #fff; border: none; border-radius: 999px;
+    padding: 10px 26px; margin: 4px; cursor: pointer; box-shadow: 0 4px 0 #c66900;
+  }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #c66900; }
+  #hint { font-size: 15px; margin: 9px 0 14px; font-weight: bold; opacity: .92; text-align: center; }
+</style>
+</head>
+<body>
+<h1>🍳 重力キッチン 🌀</h1>
+<div id="hud">
+  <span>⏱ <span id="time">60</span>秒</span>
+  <span>スコア: <span id="score">0</span></span>
+  <span>完成: <span id="done">0</span>個</span>
+  <span id="combo"></span>
+</div>
+<div id="order"></div>
+<div id="wrap">
+  <canvas id="game" width="640" height="640"></canvas>
+  <div id="msg">
+    <h2 id="msgTitle"></h2>
+    <p id="msgBody"></p>
+    <div>
+      <button id="shareBtn">結果をコピーしてシェア</button>
+      <button id="retryBtn">もう一回</button>
+    </div>
+  </div>
+</div>
+<div id="hint">ドラッグ or ←→キーでキッチンを回転！ 重力を操って、注文の順番に食材をフライパンへ</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const CX = W / 2, CY = H / 2;
+const BOX = 250;              // キッチンの半分の大きさ
+const PAN_HALF = 78;          // フライパンの半分の幅
+const GRAV = 1500;            // px/s^2
+
+const INGREDIENTS = [
+  { id: 'bun',     emoji: '🍞', name: 'パン' },
+  { id: 'lettuce', emoji: '🥬', name: 'レタス' },
+  { id: 'patty',   emoji: '🥩', name: 'パティ' },
+  { id: 'cheese',  emoji: '🧀', name: 'チーズ' },
+  { id: 'tomato',  emoji: '🍅', name: 'トマト' },
+  { id: 'egg',     emoji: '🍳', name: '目玉焼き' },
+  { id: 'onion',   emoji: '🧅', name: '玉ねぎ' },
+  { id: 'bacon',   emoji: '🥓', name: 'ベーコン' },
+];
+const byId = Object.fromEntries(INGREDIENTS.map(i => [i.id, i]));
+
+let angle = 0;                 // キッチンの回転角（ラジアン）
+let targetAngle = 0;
+let balls = [];                // 食材 {x,y,vx,vy,r,ing,rot,vr}
+let order = [], orderIdx = 0;
+let score = 0, doneCount = 0, combo = 0;
+let timeLeft = 60, playing = false;
+let particles = [], floaters = [];
+let shake = 0;
+
+function makeOrder() {
+  const middle = ['lettuce', 'patty', 'cheese', 'tomato', 'egg', 'onion', 'bacon'];
+  const n = 2 + Math.floor(Math.random() * 3);       // 中身2〜4個
+  const picked = [];
+  while (picked.length < n) {
+    const c = middle[Math.floor(Math.random() * middle.length)];
+    if (!picked.includes(c)) picked.push(c);
+  }
+  order = ['bun', ...picked, 'bun'];
+  orderIdx = 0;
+  renderOrder();
+}
+function renderOrder() {
+  const el = document.getElementById('order');
+  el.innerHTML = '<span>注文:</span>' + order.map((id, i) => {
+    const cls = i < orderIdx ? 'done' : (i === orderIdx ? 'next' : '');
+    return `<span class="ing ${cls}">${byId[id].emoji}</span>`;
+  }).join('<span>→</span>');
+}
+
+function spawnBall() {
+  // 注文に必要な食材を多めに、たまに邪魔な食材も
+  let ing;
+  if (Math.random() < 0.62 && orderIdx < order.length) {
+    ing = byId[order[orderIdx]];
+  } else {
+    ing = INGREDIENTS[Math.floor(Math.random() * INGREDIENTS.length)];
+  }
+  // キッチン内のランダム位置（ローカル座標→ワールド座標）
+  const lx = (Math.random() - 0.5) * (BOX * 2 - 140);
+  const ly = -BOX + 60 + Math.random() * 60;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  balls.push({
+    x: CX + lx * cos - ly * sin,
+    y: CY + lx * sin + ly * cos,
+    vx: (Math.random() - 0.5) * 120,
+    vy: 0,
+    r: 27,
+    ing,
+    rot: Math.random() * Math.PI * 2,
+    vr: (Math.random() - 0.5) * 3,
+    cool: 0
+  });
+}
+
+function resetGame() {
+  angle = 0; targetAngle = 0;
+  balls = []; particles = []; floaters = [];
+  score = 0; doneCount = 0; combo = 0; timeLeft = 60;
+  playing = true;
+  document.getElementById('score').textContent = 0;
+  document.getElementById('done').textContent = 0;
+  document.getElementById('time').textContent = 60;
+  document.getElementById('combo').textContent = '';
+  document.getElementById('msg').style.display = 'none';
+  makeOrder();
+  for (let i = 0; i < 6; i++) spawnBall();
+}
+
+// ---------- 入力 ----------
+let dragging = false, lastX = 0;
+function pointerX(e) { return e.touches ? e.touches[0].clientX : e.clientX; }
+canvas.addEventListener('mousedown', e => { dragging = true; lastX = pointerX(e); });
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const x = pointerX(e);
+  targetAngle += (x - lastX) * 0.008;
+  lastX = x;
+});
+window.addEventListener('mouseup', () => dragging = false);
+canvas.addEventListener('touchstart', e => { dragging = true; lastX = pointerX(e); e.preventDefault(); }, { passive: false });
+window.addEventListener('touchmove', e => {
+  if (!dragging) return;
+  const x = pointerX(e);
+  targetAngle += (x - lastX) * 0.008;
+  lastX = x;
+  e.preventDefault();
+}, { passive: false });
+window.addEventListener('touchend', () => dragging = false);
+
+const keys = {};
+window.addEventListener('keydown', e => keys[e.key] = true);
+window.addEventListener('keyup', e => keys[e.key] = false);
+
+// ---------- 物理 ----------
+function toLocal(x, y) {
+  const dx = x - CX, dy = y - CY;
+  const cos = Math.cos(-angle), sin = Math.sin(-angle);
+  return { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
+}
+function velToLocal(vx, vy) {
+  const cos = Math.cos(-angle), sin = Math.sin(-angle);
+  return { x: vx * cos - vy * sin, y: vx * sin + vy * cos };
+}
+function velToWorld(vx, vy) {
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return { x: vx * cos - vy * sin, y: vx * sin + vy * cos };
+}
+
+function catchBall(b) {
+  const need = order[orderIdx];
+  if (b.ing.id === need) {
+    combo++;
+    const pts = 100 + (combo - 1) * 20;
+    score += pts;
+    orderIdx++;
+    floaters.push({ x: b.x, y: b.y - 30, text: `${b.ing.emoji} +${pts}`, color: '#2e7d32', life: 70 });
+    burst(b.x, b.y, ['#ffb300', '#8bc34a', '#ff8f00']);
+    if (orderIdx >= order.length) {
+      doneCount++;
+      const bonus = 300;
+      score += bonus;
+      timeLeft = Math.min(99, timeLeft + 6);
+      floaters.push({ x: CX, y: CY - 90, text: `🍔 完成！ +${bonus} ⏱+6秒`, color: '#e65100', life: 110, big: true });
+      burst(CX, CY, ['#ff5252', '#ffd54f', '#42a5f5', '#8bc34a']);
+      makeOrder();
+    } else {
+      renderOrder();
+    }
+    document.getElementById('score').textContent = score;
+    document.getElementById('done').textContent = doneCount;
+    document.getElementById('combo').textContent = combo >= 2 ? `🔥${combo}コンボ` : '';
+    return true;   // 消える
+  } else {
+    // 順番違い：弾き返してコンボ終了
+    combo = 0;
+    document.getElementById('combo').textContent = '';
+    floaters.push({ x: b.x, y: b.y - 30, text: `今は ${byId[need].emoji}！`, color: '#c62828', life: 60 });
+    b.cool = 0.7;
+    const v = velToWorld((Math.random() - 0.5) * 260, -620);
+    b.vx = v.x; b.vy = v.y;
+    shake = Math.max(shake, 5);
+    return false;
+  }
+}
+
+function burst(x, y, colors) {
+  for (let i = 0; i < 26; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 420,
+      vy: -Math.random() * 380 - 60,
+      r: 3 + Math.random() * 4,
+      color: colors[i % colors.length],
+      life: 0.7 + Math.random() * 0.4
+    });
+  }
+}
+
+function step(dt) {
+  if (!playing) return;
+  timeLeft -= dt;
+  document.getElementById('time').textContent = Math.max(0, Math.ceil(timeLeft));
+  if (timeLeft <= 0) { endGame(); return; }
+
+  if (keys['ArrowLeft']) targetAngle -= dt * 2.4;
+  if (keys['ArrowRight']) targetAngle += dt * 2.4;
+  // 角度をなめらかに追従（回転の勢いが食材に伝わる感じに）
+  const prevAngle = angle;
+  angle += (targetAngle - angle) * Math.min(1, dt * 10);
+  const angVel = (angle - prevAngle) / Math.max(dt, 0.001);
+
+  // 食材を一定数キープ
+  if (balls.length < 7 && Math.random() < dt * 2.2) spawnBall();
+
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i];
+    b.cool = Math.max(0, b.cool - dt);
+    b.vy += GRAV * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.rot += b.vr * dt;
+
+    // キッチンローカル座標で壁判定
+    const p = toLocal(b.x, b.y);
+    let v = velToLocal(b.vx, b.vy);
+    const lim = BOX - b.r;
+    let hit = false;
+    if (p.x < -lim) { p.x = -lim; v.x = Math.abs(v.x) * 0.55; hit = true; }
+    if (p.x >  lim) { p.x =  lim; v.x = -Math.abs(v.x) * 0.55; hit = true; }
+    if (p.y < -lim) { p.y = -lim; v.y = Math.abs(v.y) * 0.55; hit = true; }
+    if (p.y >  lim) {
+      // 底：フライパンの範囲か？
+      if (Math.abs(p.x) < PAN_HALF && b.cool <= 0 && v.y > -60) {
+        if (catchBall(b)) { balls.splice(i, 1); continue; }
+      }
+      p.y = lim; v.y = -Math.abs(v.y) * 0.5; hit = true;
+      // 床との摩擦＋回転による横滑り
+      v.x *= 0.92;
+      v.x += angVel * 130 * dt * 8;
+    }
+    if (hit) {
+      const w = velToWorld(v.x, v.y);
+      b.vx = w.x; b.vy = w.y;
+      const wp = velToWorld(p.x, p.y);
+      b.x = CX + wp.x; b.y = CY + wp.y;
+      b.vr = v.x * 0.01;
+    }
+  }
+
+  // 食材同士の簡易衝突
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i], b = balls[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy), min = a.r + b.r;
+      if (d > 0 && d < min) {
+        const nx = dx / d, ny = dy / d, push = (min - d) / 2;
+        a.x -= nx * push; a.y -= ny * push;
+        b.x += nx * push; b.y += ny * push;
+        const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
+        const dot = rvx * nx + rvy * ny;
+        if (dot < 0) {
+          a.vx += dot * nx * 0.8; a.vy += dot * ny * 0.8;
+          b.vx -= dot * nx * 0.8; b.vy -= dot * ny * 0.8;
+        }
+      }
+    }
+  }
+}
+
+function endGame() {
+  playing = false;
+  let rank;
+  if (doneCount >= 8)      rank = '🏆 重力マスターシェフ！';
+  else if (doneCount >= 5) rank = '🥇 一流シェフ！';
+  else if (doneCount >= 3) rank = '🥈 なかなかの腕前';
+  else if (doneCount >= 1) rank = '🥉 修行あるのみ';
+  else                     rank = '🍟 まずはポテトから…';
+  document.getElementById('msgTitle').textContent = `スコア ${score} 点！`;
+  document.getElementById('msgBody').textContent =
+    `${rank}\nバーガー ${doneCount} 個完成でした。`;
+  document.getElementById('msg').style.display = 'flex';
+}
+document.getElementById('retryBtn').onclick = resetGame;
+document.getElementById('shareBtn').onclick = async () => {
+  const text = `🍳重力キッチンでバーガー${doneCount}個完成、${score}点でした！ #重力キッチン`;
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById('shareBtn').textContent = 'コピーしたよ！';
+  } catch {
+    prompt('コピーしてシェアしてね', text);
+  }
+};
+
+// ---------- 描画 ----------
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  // 背景の星
+  ctx.fillStyle = 'rgba(255,255,255,.25)';
+  for (let i = 0; i < 40; i++) {
+    const x = (i * 173) % W, y = (i * 269) % H;
+    ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.save();
+  if (shake > 0) {
+    ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    shake *= 0.85; if (shake < 0.3) shake = 0;
+  }
+  ctx.translate(CX, CY);
+  ctx.rotate(angle);
+
+  // キッチンの壁・床（チェック柄）
+  const cell = 50;
+  for (let gx = -BOX; gx < BOX; gx += cell) {
+    for (let gy = -BOX; gy < BOX; gy += cell) {
+      ctx.fillStyle = ((gx / cell + gy / cell) % 2 === 0) ? '#fff3d6' : '#ffe3ae';
+      ctx.fillRect(gx, gy, cell, cell);
+    }
+  }
+  ctx.strokeStyle = '#8a5a33';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(-BOX, -BOX, BOX * 2, BOX * 2);
+
+  // 壁の飾り（窓と棚）
+  ctx.fillStyle = '#b3e5fc';
+  ctx.fillRect(-BOX + 26, -BOX + 26, 92, 72);
+  ctx.strokeStyle = '#8a5a33'; ctx.lineWidth = 6;
+  ctx.strokeRect(-BOX + 26, -BOX + 26, 92, 72);
+  ctx.beginPath();
+  ctx.moveTo(-BOX + 72, -BOX + 26); ctx.lineTo(-BOX + 72, -BOX + 98);
+  ctx.stroke();
+  ctx.font = '30px sans-serif';
+  ctx.fillText('🪴', BOX - 78, -BOX + 62);
+  ctx.fillText('🧂', BOX - 130, -BOX + 62);
+
+  // コンロ
+  ctx.fillStyle = '#546e7a';
+  ctx.fillRect(-PAN_HALF - 34, BOX - 16, (PAN_HALF + 34) * 2, 16);
+  ctx.fillStyle = '#ff7043';
+  [-52, 0, 52].forEach(off => {
+    ctx.beginPath(); ctx.arc(off, BOX - 8, 9, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // フライパン
+  ctx.fillStyle = '#37474f';
+  ctx.beginPath();
+  ctx.moveTo(-PAN_HALF - 16, BOX - 52);
+  ctx.lineTo(PAN_HALF + 16, BOX - 52);
+  ctx.lineTo(PAN_HALF - 8, BOX - 14);
+  ctx.lineTo(-PAN_HALF + 8, BOX - 14);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#263238';
+  ctx.fillRect(PAN_HALF + 8, BOX - 46, 64, 13);
+  // 次に必要な食材をフライパンの上に表示
+  if (playing && orderIdx < order.length) {
+    ctx.font = '34px sans-serif';
+    ctx.textAlign = 'center';
+    const bob = Math.sin(performance.now() / 280) * 5;
+    ctx.fillText(byId[order[orderIdx]].emoji, 0, BOX - 66 + bob);
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillStyle = '#e65100';
+    ctx.fillText('▼', 0, BOX - 96 + bob);
+  }
+
+  ctx.restore();
+
+  // 食材（ワールド座標）
+  balls.forEach(b => {
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    // 影っぽい丸
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.beginPath(); ctx.arc(0, 0, b.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = b.ing.id === order[orderIdx] ? '#ff8f00' : '#d7b98a';
+    ctx.lineWidth = b.ing.id === order[orderIdx] ? 5 : 3;
+    ctx.stroke();
+    ctx.rotate(b.rot * 0.4);
+    ctx.font = '38px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(b.ing.emoji, 0, 2);
+    ctx.restore();
+  });
+
+  // パーティクル
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => {
+    p.life -= 1 / 60;
+    p.x += p.vx / 60; p.y += p.vy / 60; p.vy += 900 / 60;
+    ctx.globalAlpha = Math.min(1, p.life * 2);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // フローター
+  floaters = floaters.filter(f => f.life > 0);
+  floaters.forEach(f => {
+    f.y -= 0.8; f.life--;
+    ctx.globalAlpha = Math.min(1, f.life / 35);
+    ctx.font = `bold ${f.big ? 34 : 25}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = '#fff';
+    ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  });
+  ctx.globalAlpha = 1;
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.033);
+  last = now;
+  step(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+resetGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

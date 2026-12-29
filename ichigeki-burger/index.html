@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>一撃バーガー投げ</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif;
+    background: linear-gradient(#87ceeb, #cfeffd 60%, #fff3d6);
+    min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center;
+    overflow: hidden; touch-action: none; user-select: none;
+    -webkit-user-select: none;
+  }
+  h1 { font-size: 28px; margin: 12px 0 2px; color: #7a3b00; text-shadow: 2px 2px 0 #fff; }
+  #hud {
+    display: flex; gap: 18px; font-size: 17px; font-weight: bold; color: #5b3a1a;
+    background: rgba(255,255,255,.75); padding: 6px 18px; border-radius: 999px; margin: 6px 0;
+  }
+  #bonus { color: #e65100; }
+  #wrap { position: relative; }
+  canvas {
+    background: linear-gradient(#aee3ff 0%, #dff6ff 55%, #ffe9b8 55.2%, #ffd98a 100%);
+    border: 4px solid #7a3b00; border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+    cursor: grab; max-width: 96vw;
+  }
+  canvas:active { cursor: grabbing; }
+  #msg {
+    position: absolute; inset: 0; display: none;
+    flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(255,248,230,.92); border-radius: 12px; text-align: center; padding: 20px;
+  }
+  #msg h2 { font-size: 30px; color: #7a3b00; margin-bottom: 8px; }
+  #msg p { font-size: 18px; color: #5b3a1a; margin-bottom: 16px; white-space: pre-line; }
+  button {
+    font-family: inherit; font-size: 17px; font-weight: bold;
+    background: #ff8f00; color: #fff; border: none; border-radius: 999px;
+    padding: 10px 26px; margin: 4px; cursor: pointer;
+    box-shadow: 0 4px 0 #c66900;
+  }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #c66900; }
+  #hint { font-size: 15px; color: #5b3a1a; margin: 8px 0 14px; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>🍔 一撃バーガー投げ 🍔</h1>
+<div id="hud">
+  <span>投げた数: <span id="throws">0</span>/10</span>
+  <span>合計: <span id="score">0</span>点</span>
+  <span id="bonus"></span>
+</div>
+<div id="wrap">
+  <canvas id="game" width="900" height="520"></canvas>
+  <div id="msg">
+    <h2 id="msgTitle"></h2>
+    <p id="msgBody"></p>
+    <div>
+      <button id="shareBtn">結果をコピーしてシェア</button>
+      <button id="retryBtn">もう一回</button>
+    </div>
+  </div>
+</div>
+<div id="hint">長押しして、投げたい方向へスワイプ！ トレイの真ん中を狙え</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const GROUND = H - 60;
+const GRAVITY = 0.45;
+
+let throws = 0, score = 0;
+let state = 'ready';           // ready | aiming | flying | result
+let burger = null;             // {x,y,vx,vy,rot,vr}
+let tray = null;               // {x, w, bonus}
+let dragStart = null, dragNow = null;
+let particles = [];
+let floaters = [];             // {x,y,text,color,life}
+let clouds = Array.from({length: 5}, () => ({
+  x: Math.random() * W, y: 30 + Math.random() * 110, s: 0.6 + Math.random() * 0.9
+}));
+
+const START = { x: 110, y: GROUND - 70 };
+
+function newTray() {
+  const dist = 380 + Math.random() * 380;            // 380〜760px 先
+  tray = {
+    x: START.x + dist,
+    w: 110,
+    bonus: Math.random() < 0.3                        // 30%でボーナス注文
+  };
+  document.getElementById('bonus').textContent =
+    tray.bonus ? '⭐ ボーナス注文 ×1.5' : '';
+}
+
+function resetBurger() {
+  burger = { x: START.x, y: START.y, vx: 0, vy: 0, rot: 0, vr: 0 };
+  state = 'ready';
+}
+
+function resetGame() {
+  throws = 0; score = 0;
+  document.getElementById('throws').textContent = 0;
+  document.getElementById('score').textContent = 0;
+  document.getElementById('msg').style.display = 'none';
+  newTray(); resetBurger();
+}
+
+// ---------- 入力（マウス＆タッチ共通） ----------
+function pos(e) {
+  const r = canvas.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return {
+    x: (t.clientX - r.left) * (W / r.width),
+    y: (t.clientY - r.top) * (H / r.height)
+  };
+}
+function down(e) {
+  if (state !== 'ready') return;
+  dragStart = pos(e); dragNow = dragStart;
+  state = 'aiming';
+  e.preventDefault();
+}
+function move(e) {
+  if (state !== 'aiming') return;
+  dragNow = pos(e);
+  e.preventDefault();
+}
+function up(e) {
+  if (state !== 'aiming') return;
+  const dx = dragNow.x - dragStart.x;
+  const dy = dragNow.y - dragStart.y;
+  const power = Math.hypot(dx, dy);
+  if (power < 25) { state = 'ready'; return; }        // 小さすぎたらキャンセル
+  const scale = 0.14;
+  burger.vx = Math.max(-6, Math.min(26, dx * scale));
+  burger.vy = Math.max(-24, Math.min(10, dy * scale));
+  burger.vr = burger.vx * 0.012;
+  state = 'flying';
+  throws++;
+  document.getElementById('throws').textContent = throws;
+  e.preventDefault();
+}
+canvas.addEventListener('mousedown', down);
+canvas.addEventListener('mousemove', move);
+window.addEventListener('mouseup', up);
+canvas.addEventListener('touchstart', down, { passive: false });
+canvas.addEventListener('touchmove', move, { passive: false });
+canvas.addEventListener('touchend', up, { passive: false });
+
+// ---------- 判定 ----------
+function land() {
+  const center = tray.x;
+  const diff = Math.abs(burger.x - center);
+  let pts = 0, label = '';
+  if (diff <= 14)      { pts = 100; label = 'ど真ん中！🎯'; }
+  else if (diff <= 34) { pts = 70;  label = 'ナイス！'; }
+  else if (diff <= 55) { pts = 40;  label = 'トレイに乗った！'; }
+  else if (diff <= 90) { pts = 10;  label = 'おしい…'; }
+  else                 { pts = 0;   label = burger.x < center ? '届かなかった…' : '飛びすぎた…'; }
+
+  if (pts > 0 && tray.bonus) pts = Math.round(pts * 1.5);
+  score += pts;
+  document.getElementById('score').textContent = score;
+  floaters.push({
+    x: Math.min(Math.max(burger.x, 90), W - 90), y: GROUND - 120,
+    text: pts > 0 ? `${label} +${pts}点` : label,
+    color: pts >= 70 ? '#e65100' : '#5b3a1a', life: 90
+  });
+  if (pts > 0) burst(burger.x, GROUND - 30);
+  state = 'result';
+  setTimeout(() => {
+    if (throws >= 10) showResult();
+    else { newTray(); resetBurger(); }
+  }, 1300);
+}
+
+function burst(x, y) {
+  const colors = ['#ff8f00', '#ffd54f', '#8bc34a', '#ff5252', '#42a5f5'];
+  for (let i = 0; i < 36; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 9,
+      vy: -Math.random() * 8 - 2,
+      r: 3 + Math.random() * 4,
+      color: colors[i % colors.length],
+      life: 55 + Math.random() * 25
+    });
+  }
+}
+
+function showResult() {
+  state = 'over';
+  let rank;
+  if (score >= 800)      rank = '🏆 バーガー職人マスター！';
+  else if (score >= 600) rank = '🥇 一流の投げ手！';
+  else if (score >= 400) rank = '🥈 なかなかの腕前';
+  else if (score >= 200) rank = '🥉 修行あるのみ';
+  else                   rank = '🍟 まずはポテトから…';
+  document.getElementById('msgTitle').textContent = `合計 ${score} 点！`;
+  document.getElementById('msgBody').textContent =
+    `${rank}\n10投で ${score} 点でした。`;
+  document.getElementById('msg').style.display = 'flex';
+}
+
+document.getElementById('retryBtn').onclick = resetGame;
+document.getElementById('shareBtn').onclick = async () => {
+  const text = `🍔一撃バーガー投げで10投 ${score}点でした！ #一撃バーガー投げ`;
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById('shareBtn').textContent = 'コピーしたよ！';
+  } catch {
+    prompt('コピーしてシェアしてね', text);
+  }
+};
+
+// ---------- 描画 ----------
+function drawBurger(x, y, rot, s = 1) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s);
+  // 下バンズ
+  ctx.fillStyle = '#e8a54b';
+  ctx.beginPath(); ctx.ellipse(0, 10, 26, 9, 0, 0, Math.PI * 2); ctx.fill();
+  // パティ
+  ctx.fillStyle = '#7a4a21';
+  ctx.beginPath(); ctx.ellipse(0, 4, 27, 8, 0, 0, Math.PI * 2); ctx.fill();
+  // チーズ
+  ctx.fillStyle = '#ffc61a';
+  ctx.beginPath();
+  ctx.moveTo(-27, 0); ctx.lineTo(27, 0); ctx.lineTo(16, 9); ctx.lineTo(2, 3);
+  ctx.lineTo(-12, 9); ctx.closePath(); ctx.fill();
+  // レタス
+  ctx.fillStyle = '#7ac74f';
+  ctx.beginPath(); ctx.ellipse(0, -3, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
+  // 上バンズ
+  ctx.fillStyle = '#f2b25c';
+  ctx.beginPath(); ctx.ellipse(0, -6, 26, 15, 0, Math.PI, Math.PI * 2); ctx.fill();
+  ctx.fillRect(-26, -7, 52, 3);
+  // ゴマ
+  ctx.fillStyle = '#fff3d6';
+  [[-14,-15],[-4,-19],[7,-17],[15,-12],[0,-12]].forEach(([gx, gy]) => {
+    ctx.beginPath(); ctx.ellipse(gx, gy, 3, 1.8, 0.4, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawTray() {
+  const { x, w, bonus } = tray;
+  // テーブル
+  ctx.fillStyle = '#b07a45';
+  ctx.fillRect(x - w / 2 - 14, GROUND - 6, w + 28, 10);
+  ctx.fillRect(x - 6, GROUND + 4, 12, 34);
+  // トレイ
+  ctx.fillStyle = bonus ? '#ffb300' : '#90a4ae';
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, GROUND - 26);
+  ctx.lineTo(x + w / 2, GROUND - 26);
+  ctx.lineTo(x + w / 2 - 12, GROUND - 6);
+  ctx.lineTo(x - w / 2 + 12, GROUND - 6);
+  ctx.closePath(); ctx.fill();
+  // 的の中心マーク
+  ctx.fillStyle = '#e53935';
+  ctx.beginPath(); ctx.arc(x, GROUND - 16, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(x, GROUND - 16, 2.5, 0, Math.PI * 2); ctx.fill();
+  if (bonus) {
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⭐', x, GROUND - 44);
+  }
+  // 距離表示
+  ctx.fillStyle = '#5b3a1a';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${((x - START.x) / 50).toFixed(1)}m`, x, GROUND + 54);
+}
+
+function drawThrower() {
+  const x = START.x, y = GROUND;
+  // 体（コックさん風）
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.ellipse(x - 34, y - 34, 20, 34, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ccc'; ctx.stroke();
+  // 顔
+  ctx.fillStyle = '#ffd9b3';
+  ctx.beginPath(); ctx.arc(x - 34, y - 82, 16, 0, Math.PI * 2); ctx.fill();
+  // コック帽
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x - 50, y - 104, 32, 12);
+  ctx.beginPath(); ctx.ellipse(x - 34, y - 104, 20, 12, 0, 0, Math.PI * 2); ctx.fill();
+  // 目と口
+  ctx.fillStyle = '#333';
+  ctx.beginPath(); ctx.arc(x - 28, y - 84, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#333'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x - 27, y - 76, 5, 0.2, Math.PI - 0.6); ctx.stroke();
+  // 腕（投げる前はバーガーを持つ）
+  ctx.strokeStyle = '#ffd9b3'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 22, y - 52);
+  ctx.lineTo(state === 'flying' || state === 'result' ? x - 2 : START.x - 6,
+             state === 'flying' || state === 'result' ? y - 92 : START.y + 14);
+  ctx.stroke();
+  // 台
+  ctx.fillStyle = '#b07a45';
+  ctx.fillRect(x - 62, y - 4, 90, 8);
+}
+
+function drawAim() {
+  if (state !== 'aiming' || !dragStart) return;
+  const dx = dragNow.x - dragStart.x, dy = dragNow.y - dragStart.y;
+  const power = Math.min(Math.hypot(dx, dy), 220);
+  // 矢印
+  ctx.strokeStyle = '#e65100'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(START.x, START.y);
+  ctx.lineTo(START.x + dx * 0.7, START.y + dy * 0.7);
+  ctx.stroke();
+  // 予測軌道（点線）
+  let px = START.x, py = START.y;
+  let vx = Math.max(-6, Math.min(26, dx * 0.14));
+  let vy = Math.max(-24, Math.min(10, dy * 0.14));
+  ctx.fillStyle = 'rgba(230,81,0,.55)';
+  for (let i = 0; i < 26; i++) {
+    vy += GRAVITY; px += vx; py += vy;
+    if (py > GROUND) break;
+    if (i % 2 === 0) { ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill(); }
+  }
+  // パワーバー
+  ctx.fillStyle = 'rgba(255,255,255,.8)';
+  ctx.fillRect(START.x - 50, START.y - 66, 100, 12);
+  ctx.fillStyle = power > 170 ? '#e53935' : '#ff8f00';
+  ctx.fillRect(START.x - 50, START.y - 66, power / 220 * 100, 12);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  // 雲
+  ctx.fillStyle = 'rgba(255,255,255,.9)';
+  clouds.forEach(c => {
+    c.x += 0.25 * c.s; if (c.x > W + 80) c.x = -80;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, 42 * c.s, 17 * c.s, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x + 30 * c.s, c.y + 4, 30 * c.s, 13 * c.s, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  // 地面
+  ctx.fillStyle = '#ffd98a';
+  ctx.fillRect(0, GROUND + 38, W, H - GROUND - 38);
+  ctx.fillStyle = '#f4c56b';
+  ctx.fillRect(0, GROUND + 38, W, 5);
+
+  drawTray();
+  drawThrower();
+  drawAim();
+  if (burger) drawBurger(burger.x, burger.y, burger.rot);
+
+  // パーティクル
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.32; p.life--;
+    ctx.globalAlpha = Math.min(1, p.life / 30);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // スコア表示
+  floaters = floaters.filter(f => f.life > 0);
+  floaters.forEach(f => {
+    f.y -= 0.7; f.life--;
+    ctx.globalAlpha = Math.min(1, f.life / 35);
+    ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = '#fff';
+    ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  });
+  ctx.globalAlpha = 1;
+}
+
+function update() {
+  if (state === 'flying') {
+    burger.vy += GRAVITY;
+    burger.x += burger.vx;
+    burger.y += burger.vy;
+    burger.rot += burger.vr;
+    if (burger.y >= GROUND - 18 && burger.vy > 0) {
+      burger.y = GROUND - 18;
+      burger.rot = 0;
+      land();
+    }
+    if (burger.x > W + 60 || burger.x < -60) land();
+  }
+  draw();
+  requestAnimationFrame(update);
+}
+
+resetGame();
+update();
+</script>
+</body>
+</html>
